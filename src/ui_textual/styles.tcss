@@ -1,0 +1,53 @@
+/* PDF list */
+
+#pdf-list-body {
+    padding: 1 2;
+}
+
+#pdf-list-header {
+    margin-bottom: 1;
+    color: $text-muted;
+}
+
+#pdf-options {
+    height: 1fr;
+    border: round $accent;
+}
+
+/* Ingesting */
+
+#ingest-body {
+    width: 60;
+    height: auto;
+    align: center middle;
+}
+
+#ingest-spinner {
+    height: 3;
+    margin-bottom: 1;
+}
+
+#ingest-status {
+    text-align: center;
+    color: $text-muted;
+}
+
+/* Book browser */
+
+#book-body {
+    height: 1fr;
+}
+
+#container-tree {
+    width: 40%;
+    border: round $accent;
+}
+
+#content-scroll {
+    width: 1fr;
+    border: round $accent;
+}
+
+#content {
+    padding: 1 2;
+}
