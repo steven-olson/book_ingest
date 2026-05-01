@@ -14,11 +14,16 @@ substitutions). Code blocks are stashed before cleaning and restored after.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections import Counter
 from dataclasses import dataclass
 
 from wordfreq import zipf_frequency
+
+from src.misc import timer
+
+log = logging.getLogger(__name__)
 
 _SOFT_HYPHEN = "­"
 _REPLACEMENT_CHAR = "�"
@@ -86,6 +91,18 @@ class CleanResult:
 
 
 class MarkdownCleaner:
+    @timer
+    def clean_pages(self, pages: list[str]) -> list[str]:
+        totals: Counter = Counter()
+        cleaned: list[str] = []
+        for page in pages:
+            result = self.clean(page)
+            cleaned.append(result.text)
+            totals.update(result.counts)
+        if totals:
+            log.info("markdown cleanup: %s", dict(totals))
+        return cleaned
+
     def clean(self, text: str) -> CleanResult:
         counts: Counter = Counter()
         codes: list[str] = []
