@@ -1,0 +1,18 @@
+[project]
+name = "book-ingest"
+version = "0.1.0"
+description = "Ingest a PDF book into a typed Book tree (TOC + per-page markdown)."
+requires-python = ">=3.12"
+dependencies = [
+    "pydantic>=2.13",
+    "pymupdf>=1.24",
+    "pymupdf4llm>=1.27.2.3",
+    "wordfreq>=3.1",
+]
+
+[dependency-groups]
+dev = [
+    "black>=26.3.1",
+    "isort>=8.0.1",
+    "pyright>=1.1.409",
+]
