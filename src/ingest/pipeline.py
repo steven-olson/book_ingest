@@ -31,7 +31,7 @@ from src.ingest.models import (
     Book,
     CleanedPageMarkdown,
     Container,
-    RawPageMarkdown,
+    ExtractedDocument,
     TocEntry,
     TocNode,
     hash_id,
@@ -50,7 +50,7 @@ class PdfIngestor:
 
         self.document: pymupdf.Document
         self.book_id: str
-        self.raw_pages: RawPageMarkdown
+        self.extracted: ExtractedDocument
         self.cleaned_pages: CleanedPageMarkdown
         self.toc_entries: list[TocEntry] | None = None
         self.toc_nodes: list[TocNode] = []
@@ -84,17 +84,18 @@ class PdfIngestor:
         self.document =  pymupdf.open(self.file_path)
 
     def _get_pages(self) -> None:
-        """Extract the raw per-page markdown for the PDF. Output is
-        positional — index `i` is the markdown for page `i` — and feeds
-        every downstream step that needs page content."""
-        pages = MarkdownExtractor(str(self.file_path)).extract_pages()
-        self.raw_pages = RawPageMarkdown(pages=pages)
+        """Run pymupdf4llm's layout pipeline once: produces both rendered
+        per-page markdown and the structural heading info downstream
+        steps consume. Index `i` of `extracted.pages` is page `i`."""
+        self.extracted = MarkdownExtractor(str(self.file_path)).extract()
 
     def _clean_pages(self) -> None:
         """Scrub OCR/PDF artifacts (soft hyphens, ligatures, broken
-        joins, …) from each page. Run before any consumer reads page
-        text so they all see the cleaned form."""
-        cleaned = MarkdownCleaner().clean_pages(self.raw_pages.pages)
+        joins, …) from each page's markdown. Structural box info is
+        unaffected and stays on `self.extracted`."""
+        cleaned = MarkdownCleaner().clean_pages(
+            [p.markdown for p in self.extracted.pages]
+        )
         self.cleaned_pages = CleanedPageMarkdown(pages=cleaned)
 
     def _get_toc_entries(self) -> None:
@@ -141,7 +142,9 @@ class PdfIngestor:
         sub-containers with sliced pages, or assigning it its own
         per-page page blocks when no useful subdivision exists."""
         LeafExpander(
-            page_markdown=self.cleaned_pages.pages, book_title=self.title
+            page_markdown=self.cleaned_pages.pages,
+            page_headings=[p.headings for p in self.extracted.pages],
+            book_title=self.title,
         ).expand(self.containers)
 
     def _wrap_book(self) -> None:

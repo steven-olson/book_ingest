@@ -17,14 +17,23 @@ from __future__ import annotations
 
 from src.ingest.assembly.leaf_detection import LeafDetector
 from src.ingest.assembly.leaf_slicing import slice_leaves
-from src.ingest.models import Container, hash_id
+from src.ingest.models import Container, PageHeading, hash_id
 from src.misc import timer
 
 
 class LeafExpander:
-    def __init__(self, page_markdown: list[str], book_title: str):
+    def __init__(
+        self,
+        page_markdown: list[str],
+        page_headings: list[list[PageHeading]],
+        book_title: str,
+    ):
         self._page_markdown = page_markdown
-        self._detector = LeafDetector(page_markdown, book_title)
+        self._detector = LeafDetector(
+            page_markdown=page_markdown,
+            page_headings=page_headings,
+            book_title=book_title,
+        )
 
     @timer
     def expand(self, containers: list[Container]) -> None:

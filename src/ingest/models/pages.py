@@ -1,11 +1,14 @@
-"""Per-page markdown produced by the extraction and cleaning phases.
+"""Page-level extraction and cleaning models.
 
-`RawPageMarkdown` is the direct output of the pymupdf4llm extractor —
-it still carries OCR/PDF artifacts (soft hyphens, ligatures, broken-word
-splits, …). `CleanedPageMarkdown` is what the cleaner returns and what
-every downstream consumer (TOC parsing, leaf detection, page slicing)
-expects to read. Two distinct types so the transformation stays visible
-in the pipeline's signatures.
+Two stages flow through the pipeline:
+
+  - `ExtractedDocument` — output of the extractor. Carries both the
+    rendered per-page markdown *and* the structural heading info that
+    pymupdf4llm's layout pipeline produced upstream. Heading detection
+    works directly off `boxclass` here, no regex over markdown.
+  - `CleanedPageMarkdown` — output of the cleaner. Text-only view; the
+    cleaner doesn't touch structure (and structure wouldn't change if
+    it did).
 """
 
 from __future__ import annotations
@@ -13,10 +16,30 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 
-class RawPageMarkdown(BaseModel):
-    """Per-page markdown straight from extraction. Index `i` is page `i`."""
+class PageHeading(BaseModel):
+    """A heading-class box detected on a page by the layout pipeline.
 
-    pages: list[str]
+    `level` mirrors the pymupdf4llm box class: 1 for `title`, 2 for
+    `section-header`. `text` is the plain text of the heading, with
+    inline styling stripped.
+    """
+
+    level: int
+    text: str
+
+
+class ExtractedPage(BaseModel):
+    """One page's extraction output: rendered markdown + heading boxes."""
+
+    page_number: int
+    markdown: str
+    headings: list[PageHeading]
+
+
+class ExtractedDocument(BaseModel):
+    """All pages' extraction output. Index `i` is page `i`."""
+
+    pages: list[ExtractedPage]
 
 
 class CleanedPageMarkdown(BaseModel):

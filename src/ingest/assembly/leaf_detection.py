@@ -2,15 +2,15 @@
 
 When the TOC bottoms out at a coarse level (e.g. one entry per chapter
 in a long chapter), in-text section headings still divide the content
-meaningfully. This detector scans the cleaned per-page markdown for two
-kinds of heading lines:
+meaningfully. This detector pulls heading candidates from two sources:
 
-    1. markdown headings — lines starting with `##` (or deeper). These
-       come from pymupdf4llm's font-size-based heading detection and are
-       reliable signals even when the title text is mixed-case.
-    2. all-caps lines — short lines whose letters are mostly uppercase.
-       Some books render section heads in all caps without a font-size
-       jump, so pymupdf4llm doesn't tag them; we keep this fallback.
+    1. structural `section-header` boxes from pymupdf4llm's layout
+       pipeline. Reliable when font-size classification works — no
+       regex over markdown text.
+    2. an all-caps text fallback for books where the layout pipeline
+       didn't tag the headings (no font-size jump). Runs on the cleaned
+       per-page markdown, ignoring lines that already start with `#`
+       (those are owned by the structural path).
 
 Either way, candidates pass through a running-header filter so we don't
 mistake repeated chapter-title or book-title bands for sub-sections.
@@ -30,7 +30,7 @@ import re
 from collections import Counter
 from difflib import SequenceMatcher
 
-from src.ingest.models import Container
+from src.ingest.models import Container, PageHeading
 
 
 class LeafDetector:
@@ -48,10 +48,12 @@ class LeafDetector:
     HEADER_FUZZY_THRESHOLD = 0.75
     HEADER_FUZZY_MIN_LEN = 5
 
-    # All-caps heading rule (used when there's no `##` markdown marker).
+    # All-caps heading rule (used when the layout pipeline didn't tag
+    # the heading as a section-header box).
     ALL_CAPS_MIN_LEN = 10
     ALL_CAPS_MAX_LEN = 100
     ALL_CAPS_RATIO = 0.85
+    ALL_CAPS_MIN_BODY_LEN = 4
 
     # Strip "Chapter 1 -", "Part I -", "Interlude 4 -", "Introduction:",
     # "Conclusion:" off a TOC title so what remains is the actual title text
@@ -67,8 +69,14 @@ class LeafDetector:
     # they're "chapter1"-like.
     _CHAPTER_MARKER_RE = re.compile(r"^(chapter|part|interlude)\d*$")
 
-    def __init__(self, page_markdown: list[str], book_title: str):
+    def __init__(
+        self,
+        page_markdown: list[str],
+        page_headings: list[list[PageHeading]],
+        book_title: str,
+    ):
         self.page_markdown = page_markdown
+        self.page_headings = page_headings
         self.book_title = book_title
         self.book_tokens = self._significant_tokens(book_title)
 
@@ -99,19 +107,32 @@ class LeafDetector:
                 header_norms.append(norm)
 
         candidates: list[tuple[int, str]] = []
+        seen: set[tuple[int, str]] = set()
+
+        def add_candidate(pno: int, text: str) -> None:
+            key = (pno, self._normalize(text))
+            if not key[1] or key in seen:
+                return
+            seen.add(key)
+            if self._is_running_header_like(text, header_token_sets, header_norms):
+                return
+            candidates.append((pno, text))
+
         for pno in range(container.start_page, container.end_page + 1):
+            # Structural section-headers from the layout pipeline.
+            for heading in self.page_headings[pno]:
+                if heading.level == 2:
+                    add_candidate(pno, heading.text)
+
+            # All-caps fallback in markdown text. Skips lines starting
+            # with `#` since those are owned by the structural path.
             for raw in self.page_markdown[pno].split("\n"):
                 line = raw.strip()
-                if not line:
+                if not line or line.startswith("#"):
                     continue
-                heading = self._heading_text(line)
-                if heading is None:
-                    continue
-                if self._is_running_header_like(
-                    heading, header_token_sets, header_norms
-                ):
-                    continue
-                candidates.append((pno, heading))
+                heading = self._all_caps_heading(line)
+                if heading is not None:
+                    add_candidate(pno, heading)
 
         if not candidates:
             return []
@@ -153,25 +174,14 @@ class LeafDetector:
         return skeletons
 
     @classmethod
-    def _heading_text(cls, line: str) -> str | None:
-        """Return cleaned heading text if `line` looks like a heading, else None.
-
-        Two pathways: a markdown heading (`##` prefix) emitted by
-        pymupdf4llm based on font size, or a legacy all-caps line for
-        books where pymupdf4llm doesn't tag the heading.
-        """
-        if line.startswith("##"):
-            body = line.lstrip("#").strip()
-            if len(body) >= 4 and any(c.isalpha() for c in body):
-                return body
-            return None
-
+    def _all_caps_heading(cls, line: str) -> str | None:
+        """Return `line` if it looks like an all-caps heading, else None."""
         if not (cls.ALL_CAPS_MIN_LEN <= len(line) <= cls.ALL_CAPS_MAX_LEN):
             return None
         if len(line.split()) < 2:
             return None
         letters = [c for c in line if c.isalpha()]
-        if len(letters) < 6:
+        if len(letters) < cls.ALL_CAPS_MIN_BODY_LEN + 2:
             return None
         upper = sum(1 for c in letters if c.isupper())
         if upper / len(letters) >= cls.ALL_CAPS_RATIO:
