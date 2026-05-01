@@ -16,9 +16,9 @@ the front matter. This extractor:
        a heading near the top of a page (with multi-line concatenation
        so "I / THE SYMPTOM" matches "Part I The Symptom")
 
-Returns a list of `(level, title, physical_page_1indexed)` tuples — the
-exact shape `pymupdf.get_toc()` would return — so the existing TOC
-tree-builder consumes it without any changes.
+Returns a list of `TocEntry` rows (level, title, 1-indexed page) —
+the same flat shape the embedded `pymupdf.get_toc()` produces, just
+modeled. The tree builder consumes either source.
 
 Resolution is deliberately strict: entries that can't be placed in a
 monotonically increasing physical-page order are dropped (with a
@@ -32,6 +32,8 @@ from __future__ import annotations
 import logging
 import re
 from difflib import SequenceMatcher
+
+from src.ingest.models.toc import TocEntry
 
 log = logging.getLogger(__name__)
 
@@ -59,7 +61,7 @@ class PrintedTocExtractor:
         self.page_markdown = page_markdown
         self._contents_idx: int | None = None
 
-    def extract(self) -> list[tuple[int, str, int]] | None:
+    def extract(self) -> list[TocEntry] | None:
         self._contents_idx = self._find_contents_page()
         if self._contents_idx is None:
             log.info(
@@ -86,7 +88,10 @@ class PrintedTocExtractor:
         )
         if len(resolved) < 2:
             return None
-        return resolved
+        return [
+            TocEntry(level=level, title=title, page=page)
+            for level, title, page in resolved
+        ]
 
     # --- step 1: find the Contents page ---------------------------------
 

@@ -2,8 +2,8 @@
 
 Source selection — embedded TOC vs printed Contents page vs single-root
 fallback — is the pipeline's job; this module only knows how to turn a
-flat `(level, title, page)` list into a tree (or, when given `None`,
-produce the single-root fallback covering every page).
+flat `TocEntry` list into a tree (or, when given `None`, produce the
+single-root fallback covering every page).
 
 Wrapper nodes whose children mix leaves and non-leaves (e.g. a
 "Contents" entry holding both standalone preface entries and Parts) are
@@ -14,29 +14,18 @@ otherwise preserved at whatever depth the entries declare.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass, field
 from typing import Any
 
+from src.ingest.models.toc import TocEntry, TocNode
 from src.misc import timer
 
 log = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
-class TocNode:
-    title: str
-    start_page: int
-    end_page: int
-    children: list["TocNode"] = field(default_factory=list)
-
-    def is_leaf(self) -> bool:
-        return not self.children
-
-
 class TocTreeBuilder:
     def __init__(
         self,
-        entries: list[tuple[int, str, int]] | None,
+        entries: list[TocEntry] | None,
         page_count: int,
         fallback_title: str,
     ):
@@ -57,8 +46,8 @@ class TocTreeBuilder:
             ]
 
         cleaned = [
-            (lvl, self._clean_title(t), max(0, page - 1))
-            for lvl, t, page in self.entries
+            (entry.level, self._clean_title(entry.title), max(0, entry.page - 1))
+            for entry in self.entries
         ]
         raw = self._build_tree(cleaned, self.page_count)
         return self._extract_tree(raw)

@@ -27,8 +27,16 @@ from src.ingest.assembly.leaf_expander import LeafExpander
 from src.ingest.assembly.skeleton_builder import ContainerSkeletonBuilder
 from src.ingest.markdown.markdown_cleaner import MarkdownCleaner
 from src.ingest.markdown.markdown_extractor import MarkdownExtractor
-from src.ingest.models import Book, Container, hash_id
-from src.ingest.toc.parser import TocNode, TocTreeBuilder
+from src.ingest.models import (
+    Book,
+    CleanedPageMarkdown,
+    Container,
+    RawPageMarkdown,
+    TocEntry,
+    TocNode,
+    hash_id,
+)
+from src.ingest.toc.parser import TocTreeBuilder
 from src.ingest.toc.printed_toc import PrintedTocExtractor
 
 log = logging.getLogger(__name__)
@@ -42,15 +50,16 @@ class PdfIngestor:
 
         self.document: pymupdf.Document
         self.book_id: str
-        self.pages: list[str] = []
-        self.toc_entries: list[tuple[int, str, int]] | None = None
+        self.raw_pages: RawPageMarkdown
+        self.cleaned_pages: CleanedPageMarkdown
+        self.toc_entries: list[TocEntry] | None = None
         self.toc_nodes: list[TocNode] = []
         self.containers: list[Container] = []
         self.book: Book
 
     def run(self) -> Book:
         self._initialize()
-        self.document = self._load_document()
+        self._load_document()
         self._get_pages()
         self._clean_pages()
         self._get_toc_entries()
@@ -62,25 +71,46 @@ class PdfIngestor:
         return self.book
 
     def _initialize(self) -> None:
+        """Announce the ingest and derive the deterministic book id from
+        the file's content hash so re-ingesting the same PDF yields the
+        same `Book.id` (and, transitively, the same container ids)."""
         log.info("ingesting %s", self.file_path)
         self.book_id = hash_id(self.seed, "book")
 
-    def _load_document(self) -> pymupdf.Document:
-        return pymupdf.open(self.file_path)
+    def _load_document(self) -> None:
+        """Open the PDF and stash the pymupdf handle on `self` so later
+        steps can read its page count and embedded TOC. Closed in
+        `_cleanup`."""
+        self.document =  pymupdf.open(self.file_path)
 
     def _get_pages(self) -> None:
-        self.pages = MarkdownExtractor(str(self.file_path)).extract_pages()
+        """Extract the raw per-page markdown for the PDF. Output is
+        positional — index `i` is the markdown for page `i` — and feeds
+        every downstream step that needs page content."""
+        pages = MarkdownExtractor(str(self.file_path)).extract_pages()
+        self.raw_pages = RawPageMarkdown(pages=pages)
 
     def _clean_pages(self) -> None:
-        self.pages = MarkdownCleaner().clean_pages(self.pages)
+        """Scrub OCR/PDF artifacts (soft hyphens, ligatures, broken
+        joins, …) from each page. Run before any consumer reads page
+        text so they all see the cleaned form."""
+        cleaned = MarkdownCleaner().clean_pages(self.raw_pages.pages)
+        self.cleaned_pages = CleanedPageMarkdown(pages=cleaned)
 
     def _get_toc_entries(self) -> None:
+        """Pick which TOC source to use: prefer the PDF's embedded TOC,
+        fall back to parsing the printed Contents page from page
+        markdown, else `None` (which triggers a single-root fallback in
+        the tree builder). Emits one log line per branch."""
         embedded = self.document.get_toc()
         if embedded:
             log.info("toc: using embedded TOC (%d entries)", len(embedded))
-            self.toc_entries = embedded
+            self.toc_entries = [
+                TocEntry(level=lvl, title=title, page=page)
+                for lvl, title, page in embedded
+            ]
             return
-        printed = PrintedTocExtractor(self.pages).extract()
+        printed = PrintedTocExtractor(self.cleaned_pages.pages).extract()
         if printed and len(printed) >= 2:
             log.info("toc: using printed Contents page (%d entries)", len(printed))
             self.toc_entries = printed
@@ -89,6 +119,9 @@ class PdfIngestor:
         self.toc_entries = None
 
     def _build_toc_tree(self) -> None:
+        """Turn the flat TOC entries (or `None`) into a recursive
+        `TocNode` tree, with end-page ranges resolved and mixed-children
+        wrapper entries collapsed."""
         self.toc_nodes = TocTreeBuilder(
             entries=self.toc_entries,
             page_count=self.document.page_count,
@@ -96,14 +129,24 @@ class PdfIngestor:
         ).build()
 
     def _build_container_skeleton(self) -> None:
+        """Convert the TOC tree into a typed `Container` tree of the
+        same shape, with deterministic hash ids. TOC-leaf containers
+        come back empty (no children, no pages); `_expand_leaves`
+        fills them."""
         self.containers = ContainerSkeletonBuilder(self.book_id).build(self.toc_nodes)
 
     def _expand_leaves(self) -> None:
-        LeafExpander(page_markdown=self.pages, book_title=self.title).expand(
-            self.containers
-        )
+        """Walk the skeleton tree and fill every TOC-leaf container —
+        either subdividing it via heading detection into detector-derived
+        sub-containers with sliced pages, or assigning it its own
+        per-page page blocks when no useful subdivision exists."""
+        LeafExpander(
+            page_markdown=self.cleaned_pages.pages, book_title=self.title
+        ).expand(self.containers)
 
     def _wrap_book(self) -> None:
+        """Bundle the finalized container tree with the book metadata
+        into the `Book` model that `run` returns."""
         self.book = Book(
             id=self.book_id,
             title=self.title,
@@ -112,6 +155,8 @@ class PdfIngestor:
         )
 
     def _cleanup(self) -> None:
+        """Close the pymupdf handle opened in `_load_document` so its
+        file descriptor and native resources are released."""
         self.document.close()
 
 

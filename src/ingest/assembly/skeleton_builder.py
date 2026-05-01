@@ -11,8 +11,7 @@ re-ingesting the same PDF produces stable ids; top-level containers use
 
 from __future__ import annotations
 
-from src.ingest.models import Container, hash_id
-from src.ingest.toc.parser import TocNode
+from src.ingest.models import Container, TocNode, hash_id
 
 
 class ContainerSkeletonBuilder:
