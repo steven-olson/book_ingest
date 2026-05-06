@@ -21,9 +21,9 @@ rendered on the right. `q` or `escape` walks back up the screens.
 You can also drive the ingest directly from Python:
 
 ```python
-from src.ingest import PdfIngestor
+from src.ingest import PdfIngestOrchestrator
 
-book = PdfIngestor("pdfs/my_book.pdf").run()
+book = PdfIngestOrchestrator("pdfs/my_book.pdf").run()
 # book.containers is a tree of Container objects.
 # Leaves carry ContainerPage(page, markdown) entries.
 ```
@@ -43,7 +43,7 @@ A leaf has `pages` and no `children`; an internal container has
 
 ## Pipeline
 
-`PdfIngestor.run` is a thin orchestrator. Each step is a one-line
+`PdfIngestOrchestrator.run` is a thin orchestrator. Each step is a one-line
 call to a focused single-purpose unit:
 
 ```
@@ -70,7 +70,7 @@ structural `PageHeading` info — no regex over markdown for headings.
 src/
 ├── __main__.py             # default entry: launches the Textual UI
 ├── ingest/
-│   ├── pipeline.py         # PdfIngestor (the orchestrator)
+│   ├── pipeline.py         # PdfIngestOrchestrator (the orchestrator)
 │   ├── models/             # pydantic models + parser internals
 │   │   ├── book.py         # Book
 │   │   ├── container.py    # Container, ContainerPage

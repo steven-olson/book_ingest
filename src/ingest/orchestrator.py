@@ -1,6 +1,6 @@
 """Top-level ingest pipeline: PDF on disk -> `Book`.
 
-`PdfIngestor` is the orchestrator. `run` is a flat sequence of four
+`PdfIngestOrchestrator` is the orchestrator. `run` is a flat sequence of four
 stage calls. Each stage is a self-contained sub-module with its own
 generic entry-point class; this class doesn't own any of the real
 logic — only the order things happen in and the data flow between
@@ -26,7 +26,7 @@ from src.ingest.models import Book, Id
 log = logging.getLogger(__name__)
 
 
-class PdfIngestor:
+class PdfIngestOrchestrator:
     def __init__(self, file_path: str | Path):
         self.file_path = Path(file_path)
 

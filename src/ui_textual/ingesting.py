@@ -1,4 +1,4 @@
-"""Ingesting screen — runs `PdfIngestor.run()` in a thread worker so
+"""Ingesting screen — runs `PdfIngestOrchestrator.run()` in a thread worker so
 the UI stays responsive. Dismisses with the resulting `Book` on success
 or `None` on cancel/error."""
 
@@ -14,7 +14,7 @@ from textual.screen import Screen
 from textual.widgets import Footer, Header, LoadingIndicator, Static
 from textual.worker import Worker, WorkerState
 
-from src.ingest import Book, PdfIngestor
+from src.ingest import Book, PdfIngestOrchestrator
 
 
 class IngestingScreen(Screen[Book | None]):
@@ -42,7 +42,7 @@ class IngestingScreen(Screen[Book | None]):
 
     @work(thread=True, exclusive=True)
     def _ingest(self) -> Book:
-        return PdfIngestor(self.pdf_path).run()
+        return PdfIngestOrchestrator(self.pdf_path).run()
 
     @on(Worker.StateChanged)
     def _on_worker_state(self, event: Worker.StateChanged) -> None:
