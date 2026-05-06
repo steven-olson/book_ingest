@@ -187,7 +187,7 @@ class MarkdownCleaner:
     def _tier3b_hyphen_joins(text: str, counts: Counter) -> str:
         def repl(m: re.Match) -> str:
             a, b = m.group(1), m.group(2)
-            if _should_join(a, b):
+            if MarkdownCleaner._should_join(a, b):
                 counts["hyphen_joins"] += 1
                 return a + b
             return m.group(0)
@@ -208,7 +208,7 @@ class MarkdownCleaner:
                 and sep
                 and sep.strip() == ""
                 and "\n\n" not in sep
-                and _should_join(a, b)
+                and MarkdownCleaner._should_join(a, b)
             ):
                 tokens[i] = a + b
                 del tokens[i + 1 : i + 3]
@@ -264,7 +264,7 @@ class MarkdownCleaner:
             tok_zipf = zipf_frequency(lower, "en")
             if tok_zipf > _TIER4_TRIGGER_ZIPF:
                 return tok
-            candidates = _sub_candidates(lower)
+            candidates = MarkdownCleaner._sub_candidates(lower)
             if len(candidates) != 1:
                 return tok
             fixed = candidates.pop()
@@ -279,45 +279,45 @@ class MarkdownCleaner:
 
         return _ALPHANUM_RE.sub(fix, text)
 
+    @staticmethod
+    def _should_join(a: str, b: str) -> bool:
+        joined_zipf = zipf_frequency((a + b).lower(), "en")
+        if joined_zipf < _REAL_WORD_THRESHOLD:
+            return False
+        rarer = min(
+            zipf_frequency(a.lower(), "en"),
+            zipf_frequency(b.lower(), "en"),
+        )
+        return joined_zipf - rarer >= _JOIN_FREQ_ADVANTAGE
 
-def _should_join(a: str, b: str) -> bool:
-    joined_zipf = zipf_frequency((a + b).lower(), "en")
-    if joined_zipf < _REAL_WORD_THRESHOLD:
-        return False
-    rarer = min(
-        zipf_frequency(a.lower(), "en"),
-        zipf_frequency(b.lower(), "en"),
-    )
-    return joined_zipf - rarer >= _JOIN_FREQ_ADVANTAGE
-
-
-def _sub_candidates(tok: str) -> set[str]:
-    """All real-word candidates obtained by applying any non-empty subset
-    of position-specific substitutions to `tok`.
-    """
-    out: set[str] = set()
-    for src, dst in _OCR_SUBSTITUTIONS:
-        positions: list[int] = []
-        i = 0
-        while True:
-            i = tok.find(src, i)
-            if i == -1:
-                break
-            positions.append(i)
-            i += len(src)
-        if not positions or len(positions) > _MAX_SUB_POSITIONS:
-            continue
-        for mask in range(1, 1 << len(positions)):
-            cursor = 0
-            parts: list[str] = []
-            for bit in range(len(positions)):
-                if mask & (1 << bit):
-                    pos = positions[bit]
-                    parts.append(tok[cursor:pos])
-                    parts.append(dst)
-                    cursor = pos + len(src)
-            parts.append(tok[cursor:])
-            cand = "".join(parts)
-            if zipf_frequency(cand, "en") >= _SUB_CANDIDATE_THRESHOLD:
-                out.add(cand)
-    return out
+    @staticmethod
+    def _sub_candidates(tok: str) -> set[str]:
+        """All real-word candidates obtained by applying any non-empty
+        subset of position-specific substitutions to `tok`.
+        """
+        out: set[str] = set()
+        for src, dst in _OCR_SUBSTITUTIONS:
+            positions: list[int] = []
+            i = 0
+            while True:
+                i = tok.find(src, i)
+                if i == -1:
+                    break
+                positions.append(i)
+                i += len(src)
+            if not positions or len(positions) > _MAX_SUB_POSITIONS:
+                continue
+            for mask in range(1, 1 << len(positions)):
+                cursor = 0
+                parts: list[str] = []
+                for bit in range(len(positions)):
+                    if mask & (1 << bit):
+                        pos = positions[bit]
+                        parts.append(tok[cursor:pos])
+                        parts.append(dst)
+                        cursor = pos + len(src)
+                parts.append(tok[cursor:])
+                cand = "".join(parts)
+                if zipf_frequency(cand, "en") >= _SUB_CANDIDATE_THRESHOLD:
+                    out.add(cand)
+        return out

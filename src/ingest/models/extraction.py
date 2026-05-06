@@ -1,6 +1,6 @@
-"""Typed data shapes for the markdown extraction pipeline.
+"""Typed data shapes for the markdown extraction and cleaning stages.
 
-Two regimes in this file:
+Three regimes in this file:
 
   - The parser's intermediate output (`ParsedDocument`, `PageLayout`,
     `LayoutBox`) — frozen dataclasses, pymupdf4llm types kept out of
@@ -8,6 +8,9 @@ Two regimes in this file:
   - The renderer's final output (`PageHeading`, `ExtractedPage`,
     `ExtractedDocument`) — pydantic models, since the ingest pipeline
     treats these as a stable cross-module data contract.
+  - The cleaner's output (`CleanedPageMarkdown`) — a lightweight
+    page-level markdown container, structurally a sibling to
+    `ExtractedDocument`.
 """
 
 from __future__ import annotations
@@ -100,3 +103,12 @@ class ExtractedDocument(BaseModel):
     embedded_toc: list[TocEntry] = Field(default_factory=list)
     metadata: dict = Field(default_factory=dict)
     pages: list[ExtractedPage] = Field(default_factory=list)
+
+
+# --- Cleaning-stage output ---
+
+
+class CleanedPageMarkdown(BaseModel):
+    """Per-page markdown after artifact cleanup. Index `i` is page `i`."""
+
+    pages: list[str]

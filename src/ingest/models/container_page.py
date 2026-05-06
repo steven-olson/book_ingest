@@ -1,19 +1,26 @@
-"""ContainerPage — terminal page-level item in the data hierarchy.
+"""Page-level data: ContainerPage and its constituent Paragraphs.
 
 `Book` → `Container` (recursive) → `ContainerPage` → `Paragraph`.
 
-Each ContainerPage represents one physical page's worth of content
+A `ContainerPage` represents one physical page's worth of content
 inside a leaf Container. The page's markdown has been split into
-paragraphs by `ParagraphSplitter`; the `text` property recovers the
-joined form (blank-line-separated) for consumers that want a single
-blob.
+`Paragraph`s by `ParagraphSplitter` (`src.ingest.markdown.paragraph_splitter`);
+the `ContainerPage.text` property recovers the joined form
+(blank-line-separated) for consumers that want a single blob.
+
+`Paragraph` is the atomic text unit — kept minimal in v1 (`text`
+only) so consumers can take the unit at face value. Fields like
+`kind` (heading / list / table / prose), `embedding`, or `bbox`
+belong here when concrete RAG / display requirements call for them.
 """
 
 from __future__ import annotations
 
 from pydantic import BaseModel, Field
 
-from src.ingest.models.paragraph import Paragraph
+
+class Paragraph(BaseModel):
+    text: str
 
 
 class ContainerPage(BaseModel):
