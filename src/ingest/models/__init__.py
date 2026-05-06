@@ -3,19 +3,25 @@ ingest pipeline.
 
 Files are split by stage:
 
-  - _base.py     : id helpers, shared PagedEntity base
-  - extraction.py: PdfParser output (ParsedDocument, PageLayout,
-                   LayoutBox) and renderer output (PageHeading,
-                   ExtractedPage, ExtractedDocument)
-  - pages.py     : CleanedPageMarkdown
-  - toc.py       : TocEntry, TocNode
-  - container.py : ContainerPage, Container
-  - book.py      : Book
+  - _base.py           : id helpers, shared PagedEntity base
+  - extraction.py      : PdfParser output (ParsedDocument, PageLayout,
+                         LayoutBox) and renderer output (PageHeading,
+                         ExtractedPage, ExtractedDocument)
+  - pages.py           : CleanedPageMarkdown
+  - toc.py             : TocEntry, TocNode
+  - paragraph.py       : Paragraph
+  - container_page.py  : ContainerPage
+  - container.py       : Container
+  - book.py            : Book
+
+The data hierarchy reads top-down through these files:
+Book → Container → ContainerPage → Paragraph.
 """
 
 from src.ingest.models._base import PagedEntity, hash_id, new_id
 from src.ingest.models.book import Book
-from src.ingest.models.container import Container, ContainerPage
+from src.ingest.models.container import Container
+from src.ingest.models.container_page import ContainerPage
 from src.ingest.models.extraction import (
     ExtractedDocument,
     ExtractedPage,
@@ -25,6 +31,7 @@ from src.ingest.models.extraction import (
     ParsedDocument,
 )
 from src.ingest.models.pages import CleanedPageMarkdown
+from src.ingest.models.paragraph import Paragraph
 from src.ingest.models.toc import TocEntry, TocNode
 
 __all__ = [
@@ -38,6 +45,7 @@ __all__ = [
     "PageHeading",
     "PageLayout",
     "PagedEntity",
+    "Paragraph",
     "ParsedDocument",
     "TocEntry",
     "TocNode",

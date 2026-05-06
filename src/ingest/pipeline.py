@@ -48,6 +48,8 @@ class PdfIngestor:
         self.title = self.file_path.stem
         self.seed = _file_seed(self.file_path)
 
+        self.markdown_cleaner = MarkdownCleaner()
+        self.markdown_extractor = MarkdownExtractor(str(file_path))
         self.document: pymupdf.Document
         self.book_id: str
         self.extracted: ExtractedDocument
@@ -87,13 +89,13 @@ class PdfIngestor:
         """Run pymupdf4llm's layout pipeline once: produces both rendered
         per-page markdown and the structural heading info downstream
         steps consume. Index `i` of `extracted.pages` is page `i`."""
-        self.extracted = MarkdownExtractor(str(self.file_path)).extract()
+        self.extracted = self.markdown_extractor.extract()
 
     def _clean_pages(self) -> None:
         """Scrub OCR/PDF artifacts (soft hyphens, ligatures, broken
         joins, …) from each page's markdown. Structural box info is
         unaffected and stays on `self.extracted`."""
-        cleaned = MarkdownCleaner().clean_pages(
+        cleaned = self.markdown_cleaner.clean_pages(
             [p.markdown for p in self.extracted.pages]
         )
         self.cleaned_pages = CleanedPageMarkdown(pages=cleaned)

@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 from difflib import SequenceMatcher
 
+from src.ingest.markdown.paragraph_splitter import default_splitter
 from src.ingest.models import Container, ContainerPage
 
 log = logging.getLogger(__name__)
@@ -112,7 +113,12 @@ def _slice_into_pages(
             break
         text = blob[max(start, p_start) : min(end, p_end)].strip("\n")
         if text:
-            out.append(ContainerPage(page=page_num, markdown=text))
+            out.append(
+                ContainerPage(
+                    page=page_num,
+                    paragraphs=default_splitter.split(text),
+                )
+            )
     return out
 
 

@@ -1,6 +1,8 @@
-"""Container tree: the typed structure that the assembly phase builds.
+"""Container — recursive tree node in the data hierarchy.
 
-A `Container` mirrors a TOC node, plus optional detector-derived
+`Book` → `Container` (recursive) → `ContainerPage` → `Paragraph`.
+
+A Container mirrors a TOC node, plus optional detector-derived
 sub-containers and per-page markdown blocks. In a fully-built tree a
 container is either internal (has `children`) or terminal (carries
 `pages`); never both.
@@ -12,16 +14,10 @@ every leaf.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from src.ingest.models._base import PagedEntity
-
-
-class ContainerPage(BaseModel):
-    """One page's markdown block inside a leaf container."""
-
-    page: int
-    markdown: str = ""
+from src.ingest.models.container_page import ContainerPage
 
 
 class Container(PagedEntity):
@@ -39,4 +35,7 @@ class Container(PagedEntity):
             yield "children", len(self.children)
         else:
             yield "page_blocks", len(self.pages)
-            yield "markdown_chars", sum(len(p.markdown) for p in self.pages)
+            yield "paragraphs", sum(len(p.paragraphs) for p in self.pages)
+            yield "markdown_chars", sum(
+                len(par.text) for p in self.pages for par in p.paragraphs
+            )

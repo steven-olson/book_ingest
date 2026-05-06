@@ -107,7 +107,7 @@ def _container_markdown(container: Container) -> str:
     lines = [f"# {container.title}", "", f"_{page_range}_", ""]
     for cp in container.pages:
         lines.append("\n---\n")
-        lines.append(f"### Page {cp.page + 1}")
+        lines.append(f"### Page {cp.page + 1}  ·  {len(cp.paragraphs)} paragraphs")
         lines.append("")
-        lines.append(cp.markdown or "_(empty page)_")
+        lines.append(cp.text or "_(empty page)_")
     return "\n".join(lines)
