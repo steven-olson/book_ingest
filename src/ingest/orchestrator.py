@@ -34,11 +34,16 @@ class PdfIngestOrchestrator:
         book_id = Id.book_seed(self.file_path)
         log.info("ingesting %s (book_id=%s)", self.file_path, book_id[:8])
 
+        # Get extracted, cleaned markdown
         extracted = MarkdownExtractor(self.file_path).extract()
         cleaned = MarkdownCleaner().clean_document(extracted)
         title = self._book_title(extracted.metadata, self.file_path)
+
+        # Understand the book's structure and organize the markdown accordingly
         skeleton = BookStructurer(book_id, title).build(extracted, cleaned)
-        return BookAssembler(book_id, title).assemble(skeleton, cleaned, extracted)
+        book = BookAssembler(book_id, title).assemble(skeleton, cleaned, extracted)
+
+        return book
 
     @staticmethod
     def _book_title(metadata: dict, file_path: Path) -> str:

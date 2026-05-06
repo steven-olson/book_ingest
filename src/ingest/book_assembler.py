@@ -2,30 +2,33 @@
 
 `BookAssembler` walks the empty container skeleton produced by
 `BookStructurer`. Any container that comes in empty (no children, no
-pages) is a TOC-leaf — `_LeafExpander` either:
+paragraphs) is a TOC-leaf — `_LeafExpander` either:
 
   - subdivides it: children are detector-derived sub-containers
-    carrying sliced page content; the leaf becomes an internal node.
-  - keeps it as a leaf: its own page range is sliced into per-page,
-    paragraph-tagged blocks and assigned to `pages`.
+    carrying their own paragraphs; the leaf becomes an internal node.
+  - keeps it as a leaf: its own page range becomes a flat list of
+    `Paragraph`s assigned to `paragraphs`.
 
 Then `BookAssembler` wraps the populated containers as a `Book`.
 
 Helper classes (all private to this file):
 
-  - `_LeafExpander`     : tree walk that fills TOC-leaves; holds
-                          per-document state (markdown, headings,
-                          book title) and dispatches to the detector
-                          and slicer.
-  - `_LeafDetector`     : finds heading-bounded subdivisions inside a
-                          leaf (structural section-headers + all-caps
-                          fallback, filtered against running headers
-                          and ancestor titles).
-  - `_LeafSlicer`       : turns heading positions into actual markdown
-                          slices, then re-splits along page boundaries
-                          so consecutive leaves meet exactly.
-  - `_ParagraphSplitter`: page-level markdown → list of `Paragraph`s
-                          (blank-line-separated blocks).
+  - `_LeafExpander`      : tree walk that fills TOC-leaves; holds
+                           per-document state (markdown, headings,
+                           book title) and dispatches to the detector
+                           and slicer.
+  - `_LeafDetector`      : finds heading-bounded subdivisions inside a
+                           leaf (structural section-headers + all-caps
+                           fallback, filtered against running headers
+                           and ancestor titles).
+  - `_LeafSlicer`        : turns heading positions into per-leaf
+                           streams of (page_number, block_text) pairs
+                           via fuzzy heading matching + page-offset
+                           map.
+  - `_ParagraphAssembler`: takes a per-leaf block stream, merges
+                           cross-page continuations, and materializes
+                           `Paragraph` objects with id, container_id,
+                           and start/end page attribution.
 
 Entry point: `BookAssembler(book_id, title).assemble(skeleton, cleaned, extracted)`.
 """
@@ -41,7 +44,6 @@ from src.ingest.models import (
     Book,
     CleanedPageMarkdown,
     Container,
-    ContainerPage,
     ExtractedDocument,
     Id,
     PageHeading,
@@ -124,23 +126,29 @@ class _LeafExpander:
         ]
 
         if sub_skeletons:
-            per_leaf_pages = _LeafSlicer.slice(
-                sub_skeletons, container, container_pages
-            )
-            container.children = [
+            # Assign final ids, parent_id, and book_id BEFORE slicing
+            # so the paragraphs we build can reference each sub-leaf's
+            # final container_id.
+            sub_with_ids = [
                 skel.model_copy(
                     update={
                         "id": Id.hash(container.id, "container", idx),
-                        "pages": pages,
+                        "parent_id": container.id,
+                        "book_id": container.book_id,
                     }
                 )
-                for idx, (skel, pages) in enumerate(
-                    zip(sub_skeletons, per_leaf_pages)
-                )
+                for idx, skel in enumerate(sub_skeletons)
+            ]
+            per_leaf_paragraphs = _LeafSlicer.slice(
+                sub_with_ids, container, container_pages
+            )
+            container.children = [
+                sub.model_copy(update={"paragraphs": paragraphs})
+                for sub, paragraphs in zip(sub_with_ids, per_leaf_paragraphs)
             ]
             return
 
-        container.pages = _LeafSlicer.slice(
+        container.paragraphs = _LeafSlicer.slice(
             [container], container, container_pages
         )[0]
 
@@ -306,7 +314,12 @@ class _LeafDetector:
                 else container.end_page
             )
             skeletons.append(
-                Container(title=text, start_page=start, end_page=max(start, end))
+                Container(
+                    book_id=container.book_id,
+                    title=text,
+                    start_page=start,
+                    end_page=max(start, end),
+                )
             )
         return skeletons
 
@@ -392,15 +405,16 @@ class _LeafDetector:
 
 
 class _LeafSlicer:
-    """Slice a container's joined markdown into per-leaf, per-page blocks.
+    """Slice a container's joined markdown into per-leaf paragraph lists.
 
     The detector locates heading-bounded subdivisions inside a
     container; this class turns those heading positions into actual
     markdown content. We concatenate the container's pages into one
     blob, fuzzy-match each heading title against lines of that blob
     to get its character offset, then re-split each heading-bounded
-    slice along page boundaries — so consecutive leaves meet exactly
-    and each leaf's pages carry their original page numbers.
+    slice along page boundaries to recover (page_number, block_text)
+    pairs — which feed `_ParagraphAssembler` for cross-page paragraph
+    merging and final `Paragraph` materialization.
 
     Page-aligned slicing (the previous approach) produced overlap
     when a heading fell mid-page: the previous leaf dropped its tail
@@ -418,13 +432,14 @@ class _LeafSlicer:
         skeletons: list[Container],
         container: Container,
         container_pages: list[str],
-    ) -> list[list[ContainerPage]]:
-        """Per-leaf list of `ContainerPage`s, parallel to `skeletons`.
+    ) -> list[list[Paragraph]]:
+        """Per-leaf list of `Paragraph`s, parallel to `skeletons`.
 
         `skeletons` are the title/page-range Container objects produced
         by the detector (or a single-element list containing
         `container` itself when the caller wants the whole range as
-        one block).
+        one block). Each skeleton must already carry its final `id` so
+        the assembled paragraphs can reference it as `container_id`.
         """
         container_md = "\n\n".join(container_pages)
         page_map = cls._page_offset_map(container_pages, container.start_page)
@@ -432,13 +447,14 @@ class _LeafSlicer:
             skeletons, container, container_pages, container_md
         )
 
-        out: list[list[ContainerPage]] = []
-        for idx, _ in enumerate(skeletons):
+        out: list[list[Paragraph]] = []
+        for idx, skel in enumerate(skeletons):
             start = offsets[idx]
             end = (
                 offsets[idx + 1] if idx + 1 < len(offsets) else len(container_md)
             )
-            out.append(cls._slice_into_pages(container_md, start, end, page_map))
+            blocks = cls._collect_blocks(container_md, start, end, page_map)
+            out.append(_ParagraphAssembler.assemble(blocks, container_id=skel.id))
         return out
 
     @classmethod
@@ -495,27 +511,32 @@ class _LeafSlicer:
         return out
 
     @classmethod
-    def _slice_into_pages(
+    def _collect_blocks(
         cls,
         blob: str,
         start: int,
         end: int,
         page_map: list[PageOffset],
-    ) -> list[ContainerPage]:
-        out: list[ContainerPage] = []
+    ) -> list[tuple[int, str]]:
+        """For each page overlapping the [start, end) slice, split that
+        page's contribution into blocks at blank-line boundaries and
+        emit `(page_number, block_text)` pairs. Order matches the
+        document order, so adjacent entries that cross a page boundary
+        are visible to the assembler as candidates for cross-page merge.
+        """
+        out: list[tuple[int, str]] = []
         for page_num, p_start, p_end in page_map:
             if p_end <= start:
                 continue
             if p_start >= end:
                 break
-            text = blob[max(start, p_start) : min(end, p_end)].strip("\n")
-            if text:
-                out.append(
-                    ContainerPage(
-                        page=page_num,
-                        paragraphs=_ParagraphSplitter.split(text),
-                    )
-                )
+            page_slice = blob[max(start, p_start) : min(end, p_end)].strip("\n")
+            if not page_slice:
+                continue
+            for block in _ParagraphAssembler.BLANK_LINE_RE.split(page_slice):
+                block = block.strip()
+                if block:
+                    out.append((page_num, block))
         return out
 
     @classmethod
@@ -568,26 +589,94 @@ class _LeafSlicer:
         return SequenceMatcher(None, a, b).ratio()
 
 
-class _ParagraphSplitter:
-    """Split page-level markdown into discrete `Paragraph`s.
+class _ParagraphAssembler:
+    """Assemble `Paragraph`s from a per-leaf block stream, merging
+    cross-page (and same-page) paragraph continuations.
 
-    v1 strategy: split on blank-line boundaries. Each surviving block
-    becomes one Paragraph — multi-line content (table rows, bulleted
-    lists, multi-line headings) stays intact rather than getting
-    fragmented. The renderer (`markdown_extractor`) emits `\\n\\n`
-    between every box, so block boundaries are reliable.
+    Input is a list of `(page_number, block_text)` pairs in document
+    order, where each block came from one `\\n\\n`-separated unit of
+    rendered markdown. Pymupdf4llm produces one layout box per visual
+    region per page, so a paragraph that visually spans pages arrives
+    here as two separate blocks on consecutive pages — without
+    merging, those would become two `Paragraph`s, splitting a single
+    sentence in two. The merge heuristic catches these.
+
+    Merge rule (both must hold for adjacency to merge):
+
+      - Both blocks are prose — neither starts with a markdown
+        prefix that marks a non-prose unit (`#` heading, `-` list,
+        `>` blockquote/footnote, `|` table).
+      - Either:
+          * the previous block ends with `-` and the next block
+            starts with a letter (cross-page hyphenation), OR
+          * the previous block does NOT end with terminal
+            punctuation, AND the next block starts with a lowercase
+            letter (sentence continuation).
+
+    Joining: hyphenation drops the `-`; otherwise the join inserts a
+    single space.
+
+    Page attribution: each merged paragraph keeps the first source
+    block's page as `start_page` and the last merged block's page as
+    `end_page`.
     """
 
-    _BLANK_LINE_RE = re.compile(r"\n\s*\n")
+    BLANK_LINE_RE = re.compile(r"\n\s*\n")
+
+    _TERMINAL_PUNCT = frozenset(".!?\"')]:;”’")
 
     @classmethod
-    def split(cls, markdown: str) -> list[Paragraph]:
-        if not markdown:
-            return []
-        blocks = cls._BLANK_LINE_RE.split(markdown)
+    def assemble(
+        cls,
+        blocks_with_pages: list[tuple[int, str]],
+        container_id: str,
+    ) -> list[Paragraph]:
+        # Each entry: (start_page, end_page, text).
+        merged: list[tuple[int, int, str]] = []
+        for page_num, block in blocks_with_pages:
+            if merged and cls._should_merge(merged[-1][2], block):
+                start_p, _, prev_text = merged[-1]
+                merged[-1] = (start_p, page_num, cls._join(prev_text, block))
+            else:
+                merged.append((page_num, page_num, block))
+
         return [
-            Paragraph(text=text)
-            for block in blocks
-            for text in [block.strip()]
-            if text
+            Paragraph(
+                id=Id.hash(container_id, "paragraph", i),
+                container_id=container_id,
+                text=text,
+                start_page=start_p,
+                end_page=end_p,
+                position=i,
+            )
+            for i, (start_p, end_p, text) in enumerate(merged)
         ]
+
+    @classmethod
+    def _should_merge(cls, prev: str, nxt: str) -> bool:
+        if not cls._is_prose(prev) or not cls._is_prose(nxt):
+            return False
+        if prev.endswith("-") and nxt and nxt[0].isalpha():
+            return True
+        if prev and prev[-1] in cls._TERMINAL_PUNCT:
+            return False
+        if not nxt or not nxt[0].islower():
+            return False
+        return True
+
+    @staticmethod
+    def _is_prose(block: str) -> bool:
+        if not block:
+            return False
+        first = block[0]
+        if first in "#>|":
+            return False
+        if first == "-" and len(block) > 1 and block[1] == " ":
+            return False
+        return True
+
+    @staticmethod
+    def _join(prev: str, nxt: str) -> str:
+        if prev.endswith("-") and nxt and nxt[0].isalpha():
+            return prev[:-1] + nxt
+        return prev + " " + nxt

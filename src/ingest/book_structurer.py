@@ -191,31 +191,59 @@ class _TocTreeBuilder:
 class _SkeletonBuilder:
     """Map a `TocNode` tree to an empty `Container` skeleton.
 
-    Each container's id is `Id.hash(parent_id, "container", position)`,
-    so re-ingesting the same PDF produces stable ids; top-level
-    containers use `book_id` as their parent. TOC-leaf containers
-    come back empty (no children, no pages); the assembler fills
-    those in.
+    Each container's id is `Id.hash(hash_parent_id, "container", position)`,
+    where `hash_parent_id` is the parent container's id (or `book_id`
+    for top-level containers, so re-ingesting the same PDF produces
+    stable ids end-to-end).
+
+    Two parent-related fields land on every container:
+
+      - `parent_id` — id of the immediately enclosing container, or
+                      `None` for top-level containers (their parent is
+                      the book).
+      - `book_id`   — id of the owning book, threaded down the tree.
+
+    TOC-leaf containers come back empty (no children, no paragraphs);
+    the assembler fills those in.
     """
 
     @classmethod
     def build(cls, toc_nodes: list[TocNode], book_id: str) -> list[Container]:
         return [
-            cls._build_container(node, parent_id=book_id, position=idx)
+            cls._build_container(
+                node,
+                hash_parent_id=book_id,
+                container_parent_id=None,
+                book_id=book_id,
+                position=idx,
+            )
             for idx, node in enumerate(toc_nodes)
         ]
 
     @classmethod
     def _build_container(
-        cls, node: TocNode, parent_id: str, position: int
+        cls,
+        node: TocNode,
+        hash_parent_id: str,
+        container_parent_id: str | None,
+        book_id: str,
+        position: int,
     ) -> Container:
-        container_id = Id.hash(parent_id, "container", position)
+        container_id = Id.hash(hash_parent_id, "container", position)
         children = [
-            cls._build_container(child, parent_id=container_id, position=idx)
+            cls._build_container(
+                child,
+                hash_parent_id=container_id,
+                container_parent_id=container_id,
+                book_id=book_id,
+                position=idx,
+            )
             for idx, child in enumerate(node.children)
         ]
         return Container(
             id=container_id,
+            parent_id=container_parent_id,
+            book_id=book_id,
             title=node.title,
             start_page=node.start_page,
             end_page=node.end_page,
