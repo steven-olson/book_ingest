@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 from difflib import SequenceMatcher
 
-from src.ingest.markdown.paragraph_splitter import default_splitter
+from src.ingest.markdown.paragraph_splitter import ParagraphSplitter
 from src.ingest.models import Container, ContainerPage
 
 log = logging.getLogger(__name__)
@@ -33,6 +33,7 @@ def slice_leaves(
     skeletons: list[Container],
     container: Container,
     container_pages: list[str],
+    paragraph_splitter: ParagraphSplitter,
 ) -> list[list[ContainerPage]]:
     """Per-leaf list of `ContainerPage`s, parallel to `skeletons`.
 
@@ -50,7 +51,11 @@ def slice_leaves(
     for idx, _ in enumerate(skeletons):
         start = offsets[idx]
         end = offsets[idx + 1] if idx + 1 < len(offsets) else len(container_md)
-        out.append(_slice_into_pages(container_md, start, end, page_map))
+        out.append(
+            _slice_into_pages(
+                container_md, start, end, page_map, paragraph_splitter
+            )
+        )
     return out
 
 
@@ -103,7 +108,11 @@ def _page_offset_map(
 
 
 def _slice_into_pages(
-    blob: str, start: int, end: int, page_map: list[PageOffset]
+    blob: str,
+    start: int,
+    end: int,
+    page_map: list[PageOffset],
+    paragraph_splitter: ParagraphSplitter,
 ) -> list[ContainerPage]:
     out: list[ContainerPage] = []
     for page_num, p_start, p_end in page_map:
@@ -116,7 +125,7 @@ def _slice_into_pages(
             out.append(
                 ContainerPage(
                     page=page_num,
-                    paragraphs=default_splitter.split(text),
+                    paragraphs=paragraph_splitter.split(text),
                 )
             )
     return out

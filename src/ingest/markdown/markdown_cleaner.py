@@ -21,6 +21,7 @@ from dataclasses import dataclass
 
 from wordfreq import zipf_frequency
 
+from src.ingest.models import CleanedPageMarkdown, ExtractedDocument
 from src.misc import timer
 
 log = logging.getLogger(__name__)
@@ -92,16 +93,16 @@ class CleanResult:
 
 class MarkdownCleaner:
     @timer
-    def clean_pages(self, pages: list[str]) -> list[str]:
+    def clean_document(self, extracted: ExtractedDocument) -> CleanedPageMarkdown:
         totals: Counter = Counter()
         cleaned: list[str] = []
-        for page in pages:
-            result = self.clean(page)
+        for page in extracted.pages:
+            result = self.clean(page.markdown)
             cleaned.append(result.text)
             totals.update(result.counts)
         if totals:
             log.info("markdown cleanup: %s", dict(totals))
-        return cleaned
+        return CleanedPageMarkdown(pages=cleaned)
 
     def clean(self, text: str) -> CleanResult:
         counts: Counter = Counter()

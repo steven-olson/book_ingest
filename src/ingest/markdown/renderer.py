@@ -19,6 +19,8 @@ would add work for no quality gain.
 
 from __future__ import annotations
 
+from pymupdf4llm.helpers.utils import startswith_bullet
+
 from src.ingest.models import (
     ExtractedDocument,
     ExtractedPage,
@@ -26,6 +28,7 @@ from src.ingest.models import (
     PageHeading,
     PageLayout,
     ParsedDocument,
+    TocEntry,
 )
 from src.misc import timer
 
@@ -36,7 +39,13 @@ _SKIP_BOXCLASSES = {"page-header", "page-footer", "picture", "formula"}
 @timer
 def render_document(parsed: ParsedDocument) -> ExtractedDocument:
     return ExtractedDocument(
-        pages=[_render_page(page) for page in parsed.pages]
+        page_count=parsed.page_count,
+        embedded_toc=[
+            TocEntry(level=lvl, title=title, page=page)
+            for lvl, title, page in parsed.toc
+        ],
+        metadata=dict(parsed.metadata),
+        pages=[_render_page(page) for page in parsed.pages],
     )
 
 
@@ -71,6 +80,10 @@ def _render_box(box: LayoutBox, headings: list[PageHeading]) -> str:
         headings.append(PageHeading(level=level, text=text))
         return f"{'#' * level} {text}\n\n"
     if box.boxclass == "list-item":
+        # Strip an existing bullet glyph (•, ◦, custom PUA chars) so we
+        # don't emit "- • foo" when the source PDF already has a bullet.
+        if text and startswith_bullet(text):
+            text = text[1:].lstrip()
         return f"- {text}\n"
     if box.boxclass == "footnote":
         return f"> {text}\n\n"

@@ -18,7 +18,7 @@ The data hierarchy reads top-down through these files:
 Book → Container → ContainerPage → Paragraph.
 """
 
-from src.ingest.models._base import PagedEntity, hash_id, new_id
+from src.ingest.models._base import PagedEntity, book_seed_id, hash_id, new_id
 from src.ingest.models.book import Book
 from src.ingest.models.container import Container
 from src.ingest.models.container_page import ContainerPage
@@ -49,6 +49,7 @@ __all__ = [
     "ParsedDocument",
     "TocEntry",
     "TocNode",
+    "book_seed_id",
     "hash_id",
     "new_id",
 ]

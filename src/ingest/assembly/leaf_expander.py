@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from src.ingest.assembly.leaf_detection import LeafDetector
 from src.ingest.assembly.leaf_slicing import slice_leaves
+from src.ingest.markdown.paragraph_splitter import ParagraphSplitter
 from src.ingest.models import Container, PageHeading, hash_id
 from src.misc import timer
 
@@ -27,8 +28,10 @@ class LeafExpander:
         page_markdown: list[str],
         page_headings: list[list[PageHeading]],
         book_title: str,
+        paragraph_splitter: ParagraphSplitter,
     ):
         self._page_markdown = page_markdown
+        self._paragraph_splitter = paragraph_splitter
         self._detector = LeafDetector(
             page_markdown=page_markdown,
             page_headings=page_headings,
@@ -60,7 +63,9 @@ class LeafExpander:
         ]
 
         if skeletons:
-            per_leaf_pages = slice_leaves(skeletons, container, container_pages)
+            per_leaf_pages = slice_leaves(
+                skeletons, container, container_pages, self._paragraph_splitter
+            )
             container.children = [
                 skel.model_copy(
                     update={
@@ -72,4 +77,6 @@ class LeafExpander:
             ]
             return
 
-        container.pages = slice_leaves([container], container, container_pages)[0]
+        container.pages = slice_leaves(
+            [container], container, container_pages, self._paragraph_splitter
+        )[0]

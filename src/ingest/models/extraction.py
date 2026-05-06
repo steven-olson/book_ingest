@@ -15,7 +15,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
+
+from src.ingest.models.toc import TocEntry
 
 
 @dataclass(frozen=True)
@@ -58,6 +60,7 @@ class ParsedDocument:
 
     page_count: int
     toc: list[Any] = field(default_factory=list)  # pymupdf get_toc(simple=True) shape
+    metadata: dict = field(default_factory=dict)  # pymupdf Document.metadata
     pages: tuple[PageLayout, ...] = ()
 
 
@@ -85,6 +88,15 @@ class ExtractedPage(BaseModel):
 
 
 class ExtractedDocument(BaseModel):
-    """All pages' render output. Index `i` is page `i`."""
+    """Whole-document render output. Index `i` of `pages` is page `i`.
 
-    pages: list[ExtractedPage]
+    Carries enough document-level context that downstream stages don't
+    need to re-open the PDF: `page_count` for range math,
+    `embedded_toc` for TOC source selection, and `metadata` for
+    Book-level fields (title, author, etc.).
+    """
+
+    page_count: int
+    embedded_toc: list[TocEntry] = Field(default_factory=list)
+    metadata: dict = Field(default_factory=dict)
+    pages: list[ExtractedPage] = Field(default_factory=list)

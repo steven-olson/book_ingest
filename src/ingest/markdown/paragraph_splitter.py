@@ -44,7 +44,3 @@ class ParagraphSplitter:
             for text in [block.strip()]
             if text
         ]
-
-
-# Module-level default for callers that just want the standard splitter.
-default_splitter = ParagraphSplitter()
